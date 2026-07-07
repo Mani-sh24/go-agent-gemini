@@ -31,6 +31,24 @@ type FunctionResult struct {
 	Result any    `json:"result"`
 }
 
+func is_deletion_command(command string) bool {
+	cmd := strings.ToLower(command)
+	return strings.Contains(cmd, "rm ") ||
+		strings.Contains(cmd, "rmdir") ||
+		strings.Contains(cmd, "unlink") ||
+		strings.Contains(cmd, "-delete")
+}
+
+func ask_permission(prompt string) bool {
+	fmt.Printf("%s [y/N]: ", prompt)
+	scanner := bufio.NewScanner(os.Stdin)
+	if scanner.Scan() {
+		text := strings.ToLower(strings.TrimSpace(scanner.Text()))
+		return text == "y" || text == "yes"
+	}
+	return false
+}
+
 func get_input() string {
 	var input string
 	prompt_scanner := bufio.NewScanner(os.Stdin)
@@ -79,6 +97,19 @@ func exec_tool(step response.Step) (FunctionResult, error) {
 	case "write_file":
 		result, err = tools.Write_file_impl(step.Arguments)
 	case "bash_tool":
+		prompt := "Allow execution of this bash command?"
+		if is_deletion_command(args.Command) {
+			prompt = "WARNING: This command appears to delete files/folders. Allow execution?"
+		}
+		if !ask_permission(prompt) {
+			fmt.Println("Permission denied. Skipping command execution.")
+			return FunctionResult{
+				Type:   "function_result",
+				Name:   step.Name,
+				CallID: step.ID,
+				Result: map[string]any{"error": "Permission denied by user"},
+			}, nil
+		}
 		result, err = tools.Bash_tool_impl(step.Arguments)
 	default:
 		return FunctionResult{}, fmt.Errorf("unknown tool: %s", step.Name)

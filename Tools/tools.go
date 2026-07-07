@@ -160,7 +160,8 @@ Tool usage rules:
 3. Preserve the user's intent exactly. Do not perform unrelated actions.
 4. Combine related commands into a single script when appropriate.
 5. Prefer non-interactive commands whenever possible.
-6. Do not guess missing values such as filenames or paths. Use other tools to discover them first if needed.`,
+6. Do not guess missing values such as filenames or paths. Use other tools to discover them first if needed.
+7. Before running any command that deletes files or directories (e.g., rm, rmdir), you MUST verify that the target file/directory exists by running 'list_files' first. If the file does not exist, use 'list_files' to check the directory contents and identify the correct or closest matching filename to delete.`,
 	Parameters: Parameters{
 		Type: "object",
 		Properties: map[string]Property{
