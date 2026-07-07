@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strings"
 
 	response "agent-go/Response"
 	tools "agent-go/Tools"
@@ -18,9 +19,16 @@ import (
 
 type Request struct {
 	Model             string       `json:"model"`
-	Input             string       `json:"input"`
+	Input             any          `json:"input"`
 	Tools             []tools.Tool `json:"tools,omitempty"`
 	PrevInteractionID string       `json:"previous_interaction_id,omitempty"`
+}
+
+type FunctionResult struct {
+	Type   string `json:"type"`
+	Name   string `json:"name"`
+	CallID string `json:"call_id"`
+	Result any    `json:"result"`
 }
 
 func get_input() string {
@@ -32,7 +40,34 @@ func get_input() string {
 	return input
 }
 
-func exec_tool(step response.Step) (map[string]any, error) {
+func exec_tool(step response.Step) (FunctionResult, error) {
+	var args struct {
+		Path      string   `json:"path"`
+		Paths     []string `json:"paths"`
+		Directory string   `json:"directory"`
+		Command   string   `json:"command"`
+	}
+	_ = json.Unmarshal(step.Arguments, &args)
+
+	switch step.Name {
+	case "read_files":
+		if len(args.Paths) > 0 {
+			fmt.Printf("reading file(s)... %s\n", strings.Join(args.Paths, ", "))
+		} else if args.Directory != "" {
+			fmt.Printf("reading directory... %s\n", args.Directory)
+		} else {
+			fmt.Println("reading files...")
+		}
+	case "write_file":
+		fmt.Printf("writing file... %s\n", args.Path)
+	case "list_files":
+		fmt.Printf("listing files in directory... %s\n", args.Path)
+	case "bash_tool":
+		fmt.Printf("bash tool command: %q\n", args.Command)
+	default:
+		fmt.Printf("running tool: %s...\n", step.Name)
+	}
+
 	var result json.RawMessage
 	var err error
 
@@ -46,23 +81,23 @@ func exec_tool(step response.Step) (map[string]any, error) {
 	case "bash_tool":
 		result, err = tools.Bash_tool_impl(step.Arguments)
 	default:
-		return nil, fmt.Errorf("unknown tool: %s", step.Name)
+		return FunctionResult{}, fmt.Errorf("unknown tool: %s", step.Name)
 	}
 
 	if err != nil {
-		return nil, err
+		return FunctionResult{}, err
 	}
 
 	var parsed any
 	if err := json.Unmarshal(result, &parsed); err != nil {
-		return nil, err
+		return FunctionResult{}, err
 	}
 
-	return map[string]any{
-		"type":   "tool_result",
-		"name":   step.Name,
-		"id":     step.ID,
-		"result": parsed,
+	return FunctionResult{
+		Type:   "function_result",
+		Name:   step.Name,
+		CallID: step.ID,
+		Result: parsed,
 	}, nil
 }
 func make_req(reqBody Request) response.Response {
@@ -109,7 +144,6 @@ func make_req(reqBody Request) response.Response {
 func chat() {
 	model := "gemini-2.5-flash"
 	var id string
-
 	for {
 		fmt.Print("> ")
 		input := get_input()
@@ -117,7 +151,6 @@ func chat() {
 			fmt.Println("Goodbye!")
 			return
 		}
-
 		reqBody := Request{
 			Model:             model,
 			Input:             input,
@@ -137,34 +170,31 @@ func chat() {
 			currentSteps := res.Steps
 			turnID := res.ID
 
-			var lastRes response.Response
+			var results []FunctionResult
 			for _, step := range currentSteps {
 				if step.Type != "function_call" {
 					continue
 				}
 
-				toolResMap, err := exec_tool(step)
+				toolRes, err := exec_tool(step)
 				if err != nil {
 					log.Fatal(err)
 				}
-
-				toolResData, err := json.Marshal(toolResMap)
-				if err != nil {
-					log.Fatal(err)
-				}
-
-				toolReq := Request{
-					Model:             model,
-					Input:             string(toolResData),
-					Tools:             tools.AllTools,
-					PrevInteractionID: turnID, // always the turn that produced this call
-				}
-
-				lastRes = make_req(toolReq)
+				results = append(results, toolRes)
 			}
 
-			res = lastRes
-			id = res.ID
+			if len(results) > 0 {
+				toolReq := Request{
+					Model:             model,
+					Input:             results,
+					Tools:             tools.AllTools,
+					PrevInteractionID: turnID,
+				}
+				res = make_req(toolReq)
+				id = res.ID
+			} else {
+				break
+			}
 		}
 
 		// No more tool calls — print the final text content.

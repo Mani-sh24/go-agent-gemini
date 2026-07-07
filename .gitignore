@@ -1,2 +1,7 @@
 .env
 bck.txt
+*.txt
+*.exe
+agent-go
+*.out
+*.sh
