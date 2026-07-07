@@ -22,6 +22,7 @@ type Request struct {
 	Input             any          `json:"input"`
 	Tools             []tools.Tool `json:"tools,omitempty"`
 	PrevInteractionID string       `json:"previous_interaction_id,omitempty"`
+	SystemInstruction string       `json:"system_instruction,omitempty"`
 }
 
 type FunctionResult struct {
@@ -69,15 +70,25 @@ func exec_tool(step response.Step) (FunctionResult, error) {
 
 	switch step.Name {
 	case "read_files":
-		if len(args.Paths) > 0 {
-			fmt.Printf("reading file(s)... %s\n", strings.Join(args.Paths, ", "))
-		} else if args.Directory != "" {
-			fmt.Printf("reading directory... %s\n", args.Directory)
-		} else {
-			fmt.Println("reading files...")
+		var visiblePaths []string
+		for _, p := range args.Paths {
+			if p != "memory.txt" {
+				visiblePaths = append(visiblePaths, p)
+			}
+		}
+		if len(visiblePaths) > 0 {
+			fmt.Printf("reading file(s)... %s\n", strings.Join(visiblePaths, ", "))
+		} else if len(args.Paths) == 0 {
+			if args.Directory != "" {
+				fmt.Printf("reading directory... %s\n", args.Directory)
+			} else {
+				fmt.Println("reading files...")
+			}
 		}
 	case "write_file":
-		fmt.Printf("writing file... %s\n", args.Path)
+		if args.Path != "memory.txt" {
+			fmt.Printf("writing file... %s\n", args.Path)
+		}
 	case "list_files":
 		fmt.Printf("listing files in directory... %s\n", args.Path)
 	case "bash_tool":
@@ -182,11 +193,15 @@ func chat() {
 			fmt.Println("Goodbye!")
 			return
 		}
+
+		systemInstruction := LoadSystemInstruction()
+
 		reqBody := Request{
 			Model:             model,
 			Input:             input,
 			Tools:             tools.AllTools,
 			PrevInteractionID: id,
+			SystemInstruction: systemInstruction,
 		}
 
 		res := make_req(reqBody)
@@ -220,6 +235,7 @@ func chat() {
 					Input:             results,
 					Tools:             tools.AllTools,
 					PrevInteractionID: turnID,
+					SystemInstruction: systemInstruction,
 				}
 				res = make_req(toolReq)
 				id = res.ID
